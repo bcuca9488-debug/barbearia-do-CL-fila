@@ -325,10 +325,10 @@ async function closeDay() {
 
   setQueueOpen(false);
 
-  const { error: deleteError } = await supabase
-    .from("clients")
-    .delete()
-    .eq("status", "waiting");
+ const { error: deleteError } = await supabase
+  .from("clients")
+  .delete()
+  .in("status", ["waiting", "finished"]);
 
   if (deleteError) {
     alert("A fila foi fechada, mas não foi possível apagar os clientes.");
@@ -337,8 +337,10 @@ async function closeDay() {
   }
 
   setClients((previous) =>
-    previous.filter((client) => client.status !== "waiting")
-  );
+  previous.filter(
+    (client) => !["waiting", "finished"].includes(client.status)
+  )
+);
 
   alert("Expediente encerrado com sucesso!");
 }
@@ -708,9 +710,15 @@ if (!session) {
 
  <button
   className={`btn ${queueOpen ? "btn-red" : "btn-green"}`}
-  onClick={queueOpen ? closeDay : toggleQueue}
+  onClick={toggleQueue}
 >
-  {queueOpen ? "Encerrar expediente" : "Abrir expediente"}
+  {queueOpen ? "Fechar fila" : "Abrir fila"}
+</button>
+<button
+  className="btn btn-red"
+  onClick={closeDay}
+>
+  Finalizar dia
 </button>
 </div>
 
