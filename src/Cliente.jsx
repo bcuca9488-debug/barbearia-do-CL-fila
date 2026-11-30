@@ -2,11 +2,14 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
+
 export default function Cliente() {
   const [clients, setClients] = useState([]);
+  const [schedule, setSchedule] = useState(null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+
   const [registration, setRegistration] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("barbearia-registration"));
@@ -14,35 +17,55 @@ export default function Cliente() {
       return null;
     }
   });
+
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  async function loadSchedule() {
+    const { data, error } = await supabase
+      .from("queue_schedule")
+      .select(`
+        opening_time,
+        closing_time,
+        lunch_active,
+        lunch_start_time,
+        lunch_return_time,
+        custom_message
+      `)
+      .eq("id", 1)
+      .single();
+
+    if (error) {
+      console.error("Erro ao carregar horários:", error);
+      return;
+    }
+
+    setSchedule(data);
+  }
+
   async function loadQueue() {
     const { data, error } = await supabase.rpc("get_public_queue");
-console.log("Dados da fila:", data);
-console.log("Código:", error?.code);
-console.log("Mensagem:", error?.message);
-console.log("Detalhes:", error?.details);
-console.log("Dica:", error?.hint);
+
     if (error) {
-  console.error("Erro completo ao carregar fila:", error);
-  setError("Não foi possível carregar a fila: " + error.message);
-  return;
-}
+      console.error("Erro ao carregar fila:", error);
+      setError("Não foi possível carregar a fila: " + error.message);
+      return;
+    }
 
     setClients(data || []);
-    const { data: settingsData, error: settingsError } = await supabase
-  .from("queue_settings")
-  .select("is_open")
-  .eq("id", 1)
-  .single();
 
-if (settingsError) {
-  console.error("Erro ao consultar estado da fila:", settingsError.message);
-} else {
-  setQueueOpen(settingsData.is_open);
-}
+    const { data: settingsData, error: settingsError } = await supabase
+      .from("queue_settings")
+      .select("is_open")
+      .eq("id", 1)
+      .single();
+
+    if (settingsError) {
+      console.error("Erro ao consultar estado da fila:", settingsError.message);
+    } else {
+      setQueueOpen(settingsData.is_open);
+    }
 
     if (registration) {
       const mine = (data || []).find(
@@ -56,60 +79,69 @@ if (settingsError) {
           status: mine.status,
           position: mine.position,
         };
+
         setRegistration(updated);
         localStorage.setItem(
           "barbearia-registration",
           JSON.stringify(updated)
         );
       } else {
-  const savedRegistration = JSON.parse(
-    localStorage.getItem("barbearia-registration") || "null"
-  );
+        const savedRegistration = JSON.parse(
+          localStorage.getItem("barbearia-registration") || "null"
+        );
 
-  if (savedRegistration?.status === "cancelled") {
-    setRegistration(savedRegistration);
-  } else {
-    localStorage.removeItem("barbearia-registration");
-    setRegistration(null);
-    setMessage(
-      "Seu atendimento foi finalizado! Se desejar, você já pode entrar novamente na fila."
-    );
-  }
-}
+        if (savedRegistration?.status === "cancelled") {
+          setRegistration(savedRegistration);
+        } else {
+          localStorage.removeItem("barbearia-registration");
+          setRegistration(null);
+          setMessage(
+            "Seu atendimento foi finalizado! Se desejar, você já pode entrar novamente na fila."
+          );
+        }
+      }
     }
   }
 
+  useEffect(() => {
+    loadQueue();
+    loadSchedule();
 
-useEffect(() => {
-  loadQueue();
+    const channel = supabase
+      .channel("fila-publica")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "clients",
+        },
+        () => loadQueue()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "queue_settings",
+        },
+        () => loadQueue()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "queue_schedule",
+        },
+        () => loadSchedule()
+      )
+      .subscribe();
 
-  const channel = supabase
-    .channel("fila-publica")
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "clients",
-      },
-      () => loadQueue()
-    )
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "queue_settings",
-      },
-      () => loadQueue()
-    )
-    .subscribe();
-
-  return () => {
-    supabase.removeChannel(channel);
-  };
-}, []);
-
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   async function joinQueue(e) {
     e.preventDefault();
@@ -131,9 +163,10 @@ useEffect(() => {
     setLoading(false);
 
     if (error) {
-      setError("Não foi possível entrar na fila. Tente novamente.");
-      return;
-    }
+  console.error("Erro ao cadastrar cliente:", error);
+  setError("Erro no cadastro: " + error.message);
+  return;
+}
 
     const result = Array.isArray(data) ? data[0] : data;
 
@@ -230,12 +263,18 @@ const sortedClients = [...activeClients].sort((a, b) => {
     <div className="customer-page">
       <style>{`
         * { box-sizing: border-box; }
-        body {
-          margin: 0;
-          background: #f3f5f8;
-          color: #172033;
-          font-family: Arial, sans-serif;
-        }
+       body {
+  margin: 0;
+  background: #151b2b;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+}
+
+.customer-page {
+  min-height: 100vh;
+  padding: 25px 15px 45px;
+  background: #151b2b;
+}
         .customer-page {
           min-height: 100vh;
           padding: 25px 15px 45px;
@@ -261,13 +300,15 @@ const sortedClients = [...activeClients].sort((a, b) => {
           color: #cbd2df;
           font-size: 13px;
         }
-        .customer-card {
-          background: white;
-          border-radius: 16px;
-          padding: 20px;
-          margin-bottom: 16px;
-          box-shadow: 0 3px 15px #0000000b;
-        }
+.customer-card {
+  background: #202d43;
+  color: #ffffff;
+  border: 1px solid #35435d;
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 15px #00000020;
+}
         .customer-card h2 {
           font-size: 18px;
           margin: 0 0 16px;
@@ -282,8 +323,8 @@ const sortedClients = [...activeClients].sort((a, b) => {
 }
 
 .queue-item.in-service {
-  background: #ecc782;
-  border: 1px solid #f3b64c;
+  background: #000000;
+  border: 1px solid #c5a56e;
   border-radius: 12px;
   padding: 14px;
   margin: 8px 0;
@@ -303,13 +344,15 @@ const sortedClients = [...activeClients].sort((a, b) => {
   border-bottom: 0;
 }
         .queue-name { font-weight: 700; }
-        .queue-status {
-          font-size: 12px;
-          background: #eef1f5;
-          padding: 7px 10px;
-          border-radius: 20px;
-          white-space: nowrap;
-        }
+       .queue-status {
+  font-size: 12px;
+  background: #f3a623;
+  color: #151b2b;
+  font-weight: bold;
+  padding: 7px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
         .customer-page input {
           display: block;
           width: 100%;
@@ -377,9 +420,9 @@ const sortedClients = [...activeClients].sort((a, b) => {
           color: #f3a623;
         }
         .customer-muted {
-          color: #707b8d;
-          font-size: 13px;
-          line-height: 1.5;
+        color: #cbd2df;
+        font-size: 13px;
+        line-height: 1.5;
         }
       `}</style>
 
@@ -388,6 +431,36 @@ const sortedClients = [...activeClients].sort((a, b) => {
           <h1>BARBEARIA</h1>
           <p>Acompanhe sua posição na fila em tempo real</p>
         </header>
+        {schedule && (
+  <section className="customer-card">
+    <h2>HORÁRIO DE FUNCIONAMENTO</h2>
+
+    <p>
+      Abertura: <strong>{schedule.opening_time?.slice(0, 5)}</strong>
+    </p>
+
+    <p>
+      Fechamento: <strong>{schedule.closing_time?.slice(0, 5)}</strong>
+    </p>
+
+    {schedule.lunch_active && (
+      <p>
+        Almoço: <strong>
+          {schedule.lunch_start_time?.slice(0, 5)}
+          {" às "}
+          {schedule.lunch_return_time?.slice(0, 5)}
+        </strong>
+      </p>
+    )}
+  </section>
+)}
+
+{schedule?.custom_message?.trim() && (
+  <section className="customer-card">
+    <h2>AVISO AOS CLIENTES</h2>
+    <p>{schedule.custom_message}</p>
+  </section>
+)}
 
         {message && <div className="customer-message">{message}</div>}
         {error && <div className="customer-error">{error}</div>}
