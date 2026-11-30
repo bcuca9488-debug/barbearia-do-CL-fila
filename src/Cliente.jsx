@@ -61,9 +61,21 @@ if (settingsError) {
           "barbearia-registration",
           JSON.stringify(updated)
         );
-      } else if (registration.status !== "cancelled") {
-        setRegistration({ ...registration, status: "not_found" });
-      }
+      } else {
+  const savedRegistration = JSON.parse(
+    localStorage.getItem("barbearia-registration") || "null"
+  );
+
+  if (savedRegistration?.status === "cancelled") {
+    setRegistration(savedRegistration);
+  } else {
+    localStorage.removeItem("barbearia-registration");
+    setRegistration(null);
+    setMessage(
+      "Seu atendimento foi finalizado! Se desejar, você já pode entrar novamente na fila."
+    );
+  }
+}
     }
   }
 
@@ -482,13 +494,24 @@ const sortedClients = [...activeClients].sort((a, b) => {
 )}
 
         {registration?.status === "not_found" && (
-          <section className="customer-card">
-            <h2>Participação não encontrada</h2>
-            <p className="customer-muted">
-              Sua entrada não aparece mais na fila. Entre em contato com a barbearia se precisar de ajuda.
-            </p>
-          </section>
-        )}
+  <section className="customer-card">
+    <h2>Participação encerrada</h2>
+    <p className="customer-muted">
+      Sua participação anterior foi encerrada. Você já pode entrar novamente na fila.
+    </p>
+
+    <button
+      onClick={() => {
+        localStorage.removeItem("barbearia-registration");
+        setRegistration(null);
+        setMessage("");
+        setError("");
+      }}
+    >
+      Fazer novo cadastro
+    </button>
+  </section>
+)}
 
         {!registration && (
           <section className="customer-card">
