@@ -302,7 +302,46 @@ async function toggleQueue() {
 
    setQueueOpen(newStatus);
 }
+async function closeDay() {
+  if (!window.confirm(
+    "Deseja encerrar o expediente? Todos os clientes que estão aguardando serão apagados."
+  )) return;
 
+  if (clients.some((c) => c.status === "in_service")) {
+    alert("Finalize o atendimento atual antes de encerrar o expediente.");
+    return;
+  }
+
+  const { error: closeError } = await supabase
+    .from("queue_settings")
+    .update({ is_open: false })
+    .eq("id", 1);
+
+  if (closeError) {
+    alert("Não foi possível fechar a fila.");
+    console.error(closeError);
+    return;
+  }
+
+  setQueueOpen(false);
+
+  const { error: deleteError } = await supabase
+    .from("clients")
+    .delete()
+    .eq("status", "waiting");
+
+  if (deleteError) {
+    alert("A fila foi fechada, mas não foi possível apagar os clientes.");
+    console.error(deleteError);
+    return;
+  }
+
+  setClients((previous) =>
+    previous.filter((client) => client.status !== "waiting")
+  );
+
+  alert("Expediente encerrado com sucesso!");
+}
 async function saveSchedule() {
   const { error } = await supabase
     .from("queue_schedule")
@@ -667,12 +706,12 @@ if (!session) {
     <p>Gerencie seus atendimentos e organize sua fila.</p>
   </div>
 
-  <button
-    className={`btn ${queueOpen ? "btn-red" : "btn-green"}`}
-    onClick={toggleQueue}
-  >
-    {queueOpen ? "Fechar fila" : "Abrir fila"}
-  </button>
+ <button
+  className={`btn ${queueOpen ? "btn-red" : "btn-green"}`}
+  onClick={queueOpen ? closeDay : toggleQueue}
+>
+  {queueOpen ? "Encerrar expediente" : "Abrir expediente"}
+</button>
 </div>
 
 
